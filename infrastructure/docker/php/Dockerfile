@@ -5,6 +5,7 @@ ARG COMPOSER_VERSION=2
 RUN apk add --no-cache \
     git \
     icu-dev \
+    libpq-dev \
     libzip-dev \
     oniguruma-dev \
     unzip \
@@ -13,7 +14,7 @@ RUN apk add --no-cache \
         bcmath \
         intl \
         mbstring \
-        pdo_mysql \
+        pdo_pgsql \
         zip \
     && apk del $PHPIZE_DEPS
 

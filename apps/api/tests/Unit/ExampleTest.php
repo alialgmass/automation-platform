@@ -6,11 +6,8 @@ use PHPUnit\Framework\TestCase;
 
 class ExampleTest extends TestCase
 {
-    /**
-     * A basic test example.
-     */
-    public function test_that_true_is_true(): void
+    public function test_pdo_pgsql_extension_is_available(): void
     {
-        $this->assertTrue(true);
+        $this->assertTrue(extension_loaded('pdo_pgsql'));
     }
 }
