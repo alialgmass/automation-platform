@@ -105,8 +105,8 @@ JSON
 
 ## Documentation
 
-- [docs/api](docs/api): API reference
-- [docs/architecture](docs/architecture): architecture notes and diagrams
-- [docs/database](docs/database): schema and data model
-- [docs/decisions](docs/decisions): architecture decision records
-- [docs/specs](docs/specs): feature specs
+- [Architecture overview](docs/architecture/overview.md): domain, modules, request lifecycle, backing services
+- [API conventions](docs/api/conventions.md): versioning, auth, requests, request IDs, error envelope
+- [Database](docs/database/schema.md): databases, conventions, current tables
+- [Decisions](docs/decisions): architecture decision records
+- [Specs](docs/specs): feature specs
