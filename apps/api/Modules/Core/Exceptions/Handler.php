@@ -4,53 +4,55 @@ namespace Modules\Core\Exceptions;
 
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Modules\Core\Exceptions\ApiException\ApiException;
+use Modules\Core\Http\Middleware\AssignRequestContext;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Throwable;
 
+/**
+ * Renders every API failure as:
+ * { "error": { "code", "message", "details", "request_id" } }
+ *
+ * Debug details (details.debug) are added to 5xx responses only, and only
+ * when APP_ENV=local and APP_DEBUG=true.
+ */
 class Handler
 {
-    public const FORBIDDEN_CODE = 4031;
+    /** @var array<int, string> */
+    private const CODES_BY_STATUS = [
+        401 => 'unauthenticated',
+        403 => 'forbidden',
+        404 => 'not_found',
+        405 => 'method_not_allowed',
+        409 => 'conflict',
+        422 => 'validation_failed',
+        429 => 'too_many_requests',
+    ];
 
-    public const NOT_FOUND_CODE = 4040;
-
-    public function render(Throwable $e, Request $request): mixed
+    public function render(Throwable $e, Request $request): ?Response
     {
         if (! $this->wantsEnvelope($request)) {
             return null;
         }
 
-        if ($e instanceof ApiException) {
-            return $e->toResponse();
+        $error = $this->describe($e);
+
+        if ($error['status'] >= 500 && $this->shouldExposeDebugDetails()) {
+            $error['details']['debug'] = $this->debugDetails($e);
         }
 
-        if ($this->isForbidden($e)) {
-            return $this->envelope(self::FORBIDDEN_CODE, $this->deliberateMessage($e) ?? 'Unauthorized.', 403);
-        }
-
-        if ($this->isNotFound($e)) {
-            return $this->envelope(self::NOT_FOUND_CODE, $this->deliberateMessage($e) ?? 'Not found.', 404);
-        }
-
-        return null;
-    }
-
-    public function unauthenticated(AuthenticationException $exception, Request $request): JsonResponse|Response
-    {
-        return $this->wantsEnvelope($request)
-            ? response()->json([
-                'custom_code' => 4001,
-                'status' => false,
-                'message' => 'Unauthenticated.',
-                'body' => [],
-                'info' => 'from unauthenticated response in Handler',
-            ], 401)
-            : redirect()->guest('/login');
+        return new JsonResponse([
+            'error' => [
+                'code' => $error['code'],
+                'message' => $error['message'],
+                'details' => (object) $error['details'],
+                'request_id' => AssignRequestContext::currentRequestId(),
+            ],
+        ], $error['status'], $error['headers']);
     }
 
     private function wantsEnvelope(Request $request): bool
@@ -58,42 +60,98 @@ class Handler
         return $request->expectsJson() || $request->is('api/*');
     }
 
-    private function isForbidden(Throwable $e): bool
+    /**
+     * @return array{status: int, code: string, message: string, details: array<string, mixed>, headers: array<string, string>}
+     */
+    private function describe(Throwable $e): array
     {
-        return $e instanceof AuthorizationException
-            || ($e instanceof HttpExceptionInterface && $e->getStatusCode() === 403);
-    }
-
-    private function isNotFound(Throwable $e): bool
-    {
-        return $e instanceof ModelNotFoundException || $e instanceof NotFoundHttpException;
-    }
-
-    private function deliberateMessage(Throwable $e): ?string
-    {
-        $original = $e->getPrevious() ?? $e;
-
-        if ($original instanceof AuthorizationException || $original instanceof ModelNotFoundException) {
-            return null;
+        if ($e instanceof ApiException) {
+            return $this->error($e->status(), $e->errorCode(), $e->getMessage(), $e->details());
         }
 
-        if (! $e instanceof HttpExceptionInterface) {
-            return null;
+        if ($e instanceof ValidationException) {
+            return $this->error(422, 'validation_failed', 'The given data was invalid.', $e->errors());
+        }
+
+        if ($e instanceof AuthenticationException) {
+            return $this->error(401, 'unauthenticated', 'Unauthenticated.');
+        }
+
+        if ($e instanceof HttpExceptionInterface) {
+            return $this->describeHttpException($e);
+        }
+
+        return $this->error(500, 'server_error', 'Server error.');
+    }
+
+    /**
+     * @return array{status: int, code: string, message: string, details: array<string, mixed>, headers: array<string, string>}
+     */
+    private function describeHttpException(HttpExceptionInterface $e): array
+    {
+        $status = $e->getStatusCode();
+        /** @var array<string, string> $headers */
+        $headers = $e->getHeaders();
+
+        if ($status >= 500) {
+            return $this->error($status, 'server_error', 'Server error.', headers: $headers);
+        }
+
+        $code = self::CODES_BY_STATUS[$status] ?? 'http_error';
+
+        return $this->error($status, $code, $this->clientMessage($e, $status), headers: $headers);
+    }
+
+    /**
+     * Keep messages written on purpose (abort(409, '...'), policy denials);
+     * fall back to the generic status text for anything framework-generated.
+     */
+    private function clientMessage(HttpExceptionInterface $e, int $status): string
+    {
+        $original = $e->getPrevious();
+        $generic = Response::$statusTexts[$status] ?? 'Error';
+
+        if ($status === 404) {
+            return 'Not found.';
+        }
+
+        if ($original instanceof AuthorizationException) {
+            return $original->getMessage() !== '' ? $original->getMessage() : 'This action is unauthorized.';
         }
 
         $message = trim($e->getMessage());
 
-        return $message === '' ? null : $message;
+        return $original === null && $message !== '' ? $message : $generic.'.';
     }
 
-    private function envelope(int $customCode, string $message, int $status): JsonResponse
+    /**
+     * @param  array<string, mixed>  $details
+     * @param  array<string, string>  $headers
+     * @return array{status: int, code: string, message: string, details: array<string, mixed>, headers: array<string, string>}
+     */
+    private function error(int $status, string $code, string $message, array $details = [], array $headers = []): array
     {
-        return response()->json([
-            'custom_code' => $customCode,
-            'status' => false,
-            'message' => $message,
-            'body' => [],
-            'info' => 'from Handler',
-        ], $status);
+        return compact('status', 'code', 'message', 'details', 'headers');
+    }
+
+    private function shouldExposeDebugDetails(): bool
+    {
+        return app()->isLocal() && config('app.debug') === true;
+    }
+
+    /**
+     * @return array{exception: class-string, message: string, file: string, line: int, trace: list<string>}
+     */
+    private function debugDetails(Throwable $e): array
+    {
+        $original = $e->getPrevious() ?? $e;
+
+        return [
+            'exception' => $original::class,
+            'message' => $original->getMessage(),
+            'file' => $original->getFile(),
+            'line' => $original->getLine(),
+            'trace' => array_slice(explode("\n", $original->getTraceAsString()), 0, 20),
+        ];
     }
 }

@@ -3,47 +3,54 @@
 namespace Modules\Core\Exceptions\ApiException;
 
 use Exception;
-use Illuminate\Http\JsonResponse;
+use Throwable;
 
+/**
+ * Base class for domain errors that should reach API clients as-is. The
+ * exception handler renders it into the standard error envelope using its
+ * status, code, message and details.
+ */
 abstract class ApiException extends Exception
 {
-    protected $code = 400;
+    protected int $status = 400;
 
-    protected int $customCode = 4000;
+    protected string $errorCode = 'bad_request';
 
-    protected array $customBody = [];
+    protected string $defaultMessage = 'The request could not be processed.';
 
-    abstract public function getCustomMessage(): ?string;
+    /** @var array<string, mixed> */
+    protected array $details = [];
 
-    public function getCustomBody(): ?array
+    public function __construct(?string $message = null, ?Throwable $previous = null)
     {
-        return [];
+        parent::__construct($message ?? $this->defaultMessage, 0, $previous);
     }
 
-    abstract public function getCustomCode(): int;
-
-    public function setCustomCode(int $customCode): static
+    public function status(): int
     {
-        $this->customCode = $customCode;
+        return $this->status;
+    }
+
+    public function errorCode(): string
+    {
+        return $this->errorCode;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function details(): array
+    {
+        return $this->details;
+    }
+
+    /**
+     * @param  array<string, mixed>  $details
+     */
+    public function withDetails(array $details): static
+    {
+        $this->details = array_merge($this->details, $details);
 
         return $this;
-    }
-
-    public function setCustomBody(array $errors): static
-    {
-        $this->customBody = array_merge($this->customBody, $errors);
-
-        return $this;
-    }
-
-    public function toResponse(): JsonResponse
-    {
-        return response()->json([
-            'custom_code' => $this->getCustomCode(),
-            'status' => false,
-            'message' => $this->getCustomMessage(),
-            'body' => $this->getCustomBody(),
-            'info' => 'from ApiException response',
-        ], $this->code);
     }
 }

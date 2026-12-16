@@ -2,26 +2,12 @@
 
 namespace Modules\Workspaces\Providers;
 
-use Illuminate\Support\Facades\Route;
-use Illuminate\Support\ServiceProvider;
+use Modules\Core\Providers\ModuleServiceProvider;
 
-class WorkspacesServiceProvider extends ServiceProvider
+class WorkspacesServiceProvider extends ModuleServiceProvider
 {
     public function register(): void
     {
         //
-    }
-
-    public function boot(): void
-    {
-        $api = __DIR__.'/../Routes/api.php';
-        if (file_exists($api)) {
-            Route::middleware('api')->prefix('api')->group($api);
-        }
-
-        $web = __DIR__.'/../Routes/web.php';
-        if (file_exists($web)) {
-            Route::middleware('web')->group($web);
-        }
     }
 }
