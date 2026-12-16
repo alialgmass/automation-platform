@@ -1,0 +1,3 @@
+﻿[mcp_servers.laravel-boost]
+command = "php"
+args = ["apps/api/artisan", "boost:mcp"]

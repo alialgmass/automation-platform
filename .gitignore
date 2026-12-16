@@ -1,0 +1,11 @@
+﻿/.phpunit.cache
+/node_modules
+/vendor
+.env
+.env.backup
+.env.production
+.DS_Store
+/.idea
+/.vscode
+/.zed
+/.fleet

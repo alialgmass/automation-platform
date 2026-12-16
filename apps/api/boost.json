@@ -1,0 +1,15 @@
+{
+    "agents": [
+        "opencode"
+    ],
+    "guidelines": true,
+    "mcp": true,
+    "packages": [
+        "laravel/framework",
+        "laravel/sanctum"
+    ],
+    "sail": false,
+    "skills": [
+        "laravel-best-practices"
+    ]
+}
