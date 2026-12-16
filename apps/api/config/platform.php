@@ -16,7 +16,6 @@ return [
 
     'required_env' => [
         'APP_KEY' => 'app.key',
-        'APP_URL' => 'app.url',
         'DB_CONNECTION' => 'database.default',
         'DB_HOST' => 'database.connections.pgsql.host',
         'DB_PORT' => 'database.connections.pgsql.port',
